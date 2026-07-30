@@ -34,7 +34,7 @@
   },
   {
     "name": "list_messages",
-    "description": "List recent mail messages from a folder.",
+    "description": "List recent mail messages from a folder, newest first.\n\nPass `since` and/or `until` (ISO-8601) to bound the window server-side;\ntogether they read one date slice instead of the newest N messages, which is\nhow you reach older mail without paging everything above it. Pass `fields`\nto override the selected columns (`id` is always included) for a leaner or\nextended payload. Each summary includes `conversation_id` for threading, and\n`to_recipient_labels` / `cc_recipient_labels` so Sent Items rows are\ndistinguishable and Inbox rows show which alias was addressed.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -49,6 +49,21 @@
         "limit": {
           "default": 10,
           "type": "integer"
+        },
+        "since": {
+          "type": "string",
+          "default": null
+        },
+        "until": {
+          "type": "string",
+          "default": null
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": null
         }
       }
     }
@@ -177,7 +192,7 @@
   },
   {
     "name": "bulk_manage_messages",
-    "description": "Bulk-manage messages with filtering. Supports dry-run, delete, move, and mark-read actions.",
+    "description": "Bulk-manage messages with filtering. Supports dry-run, delete, move, and mark-read actions.\n\nBy default (``limit=None``) this scans the **entire** folder newest-first, so\n\"find/act on all messages matching X\" sees the whole folder, not a window.\nPass ``limit`` only to cap how many messages are scanned (e.g. ``limit=200``\nscans at most the newest 200); the value is honored exactly, never silently\nclamped. Filtering is client-side.\n\nThe response reports coverage honestly: ``truncated`` is False only when the\nscan reached the end of the folder (``stop_reason=\"folder_exhausted\"``), so a\nmatch count is a true total; if ``limit`` cut the scan short it is True. The\nmailbox is live, so counts are a point-in-time snapshot. Collection and action\nare separate phases; messages moved or deleted between them are reported as\n``already_gone``, not errors.\n\n``delete`` and ``move`` are two-step: run with ``dry_run=True``, review the\nlisted matches, then repeat with ``dry_run=False`` and the ``confirm_token``\nfrom that preview. The token is derived from the matched message ids, so if\nthe mailbox changed in between the live run refuses and hands back a fresh\ntoken rather than acting on a set you never saw. ``mark_read`` /\n``mark_unread`` are reversible and need no token.\n\n``received_after`` / ``received_before`` are applied by Graph rather than\nafter the fetch, so a date-scoped query reads only the window. Use them to\nreach old mail cheaply: without a bound, \"what did this sender send me last\nMarch\" pages the entire folder to match a handful of rows. When either is\ngiven, ``stop_reason`` is ``window_exhausted`` rather than\n``folder_exhausted`` -- complete coverage of what was asked, not of the\nfolder.\n\n``recipient_contains`` matches across both To and Cc. It is what makes\n\"everything sent to my <vendor> alias\" a single call.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -197,7 +212,15 @@
           "type": "string",
           "default": null
         },
+        "recipient_contains": {
+          "type": "string",
+          "default": null
+        },
         "received_after": {
+          "type": "string",
+          "default": null
+        },
+        "received_before": {
           "type": "string",
           "default": null
         },
@@ -214,16 +237,16 @@
           "default": null
         },
         "limit": {
-          "default": 50,
-          "type": "integer"
-        },
-        "max_passes": {
-          "default": 5,
-          "type": "integer"
+          "type": "integer",
+          "default": null
         },
         "dry_run": {
           "default": true,
           "type": "boolean"
+        },
+        "confirm_token": {
+          "type": "string",
+          "default": null
         }
       }
     }
@@ -303,7 +326,7 @@
   },
   {
     "name": "send_message",
-    "description": "Compose and send an email. Defaults to dry-run (preview only). Set dry_run=False to actually send.",
+    "description": "Compose and send an email (no attachments). Defaults to dry-run (preview only). Set dry_run=False to actually send. To send with attachments, use create_draft + add_attachment_to_draft + manage_draft instead.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -428,7 +451,7 @@
   },
   {
     "name": "create_draft",
-    "description": "Create a draft email without sending it.",
+    "description": "Create a draft email (saved to Drafts folder). Use this when you need to add attachments before sending, or want to build a message over multiple steps. Then use manage_draft to send.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -476,7 +499,7 @@
   },
   {
     "name": "manage_draft",
-    "description": "Update and/or send a draft. Provide fields to update, set send=True to send.",
+    "description": "Update and/or send a previously created draft. Provide fields to update, set send=True to send. Use after create_draft and optionally add_attachment_to_draft.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -622,7 +645,7 @@
   },
   {
     "name": "create_event",
-    "description": "Create a new calendar event. Pass user_id for shared calendars.",
+    "description": "Create a calendar event. Dry-run by default. Pass user_id for shared calendars.\n\nGraph emails invitations the instant an event with attendees is created and\nthere is no undo, so this previews by default. The preview costs no Graph\ncall and echoes the exact body that would be sent, including times converted\nto UTC -- check those before setting ``dry_run=False``.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.\nOtherwise the call is refused rather than guessing UTC, which would book the\nevent at the wrong hour. A time that already carries an offset is used as-is.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -665,6 +688,14 @@
         "user_id": {
           "type": "string",
           "default": null
+        },
+        "timezone": {
+          "type": "string",
+          "default": null
+        },
+        "dry_run": {
+          "default": true,
+          "type": "boolean"
         }
       },
       "required": [
@@ -676,7 +707,7 @@
   },
   {
     "name": "update_event",
-    "description": "Update an existing calendar event. Pass user_id for shared calendars.",
+    "description": "Update a calendar event. Dry-run by default. Pass user_id for shared calendars.\n\nEdits notify attendees. The preview spends one read to show the event's\ncurrent state alongside the proposed changes.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.\nOtherwise the call is refused rather than guessing UTC, which would book the\nevent at the wrong hour. A time that already carries an offset is used as-is.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -721,6 +752,14 @@
         "user_id": {
           "type": "string",
           "default": null
+        },
+        "timezone": {
+          "type": "string",
+          "default": null
+        },
+        "dry_run": {
+          "default": true,
+          "type": "boolean"
         }
       },
       "required": [
@@ -730,7 +769,7 @@
   },
   {
     "name": "delete_event",
-    "description": "Delete or cancel a calendar event. Pass user_id for shared calendars.",
+    "description": "Delete or cancel an event. Dry-run by default. Pass user_id for shared calendars.\n\nThe preview names the event -- subject, time, organizer, attendee count --\nrather than echoing an opaque id, and states which of the two very different\noutcomes applies: with ``cancel_message`` the event is cancelled and\nattendees are **notified**; without it the event is hard-deleted and\n**nobody is told**.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -748,6 +787,10 @@
         "user_id": {
           "type": "string",
           "default": null
+        },
+        "dry_run": {
+          "default": true,
+          "type": "boolean"
         }
       },
       "required": [
@@ -788,7 +831,7 @@
   },
   {
     "name": "check_availability",
-    "description": "Check calendar availability. mode='free_busy': get free/busy schedule. mode='suggest': suggest meeting times.",
+    "description": "Check calendar availability. mode='free_busy': get free/busy schedule. mode='suggest': suggest meeting times.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -813,6 +856,10 @@
           "type": "integer"
         },
         "account_id": {
+          "type": "string",
+          "default": null
+        },
+        "timezone": {
           "type": "string",
           "default": null
         }
