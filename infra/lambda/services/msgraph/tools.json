@@ -34,7 +34,7 @@
   },
   {
     "name": "list_messages",
-    "description": "List recent mail messages from a folder, newest first.\n\nPass `since` and/or `until` (ISO-8601) to bound the window server-side;\ntogether they read one date slice instead of the newest N messages, which is\nhow you reach older mail without paging everything above it. Pass `fields`\nto override the selected columns (`id` is always included) for a leaner or\nextended payload. Each summary includes `conversation_id` for threading, and\n`to_recipient_labels` / `cc_recipient_labels` so Sent Items rows are\ndistinguishable and Inbox rows show which alias was addressed.",
+    "description": "List recent mail messages from a folder, newest first.\n\nPass `since` and/or `until` (ISO-8601) to bound the window server-side;\ntogether they read one date slice instead of the newest N messages, which is\nhow you reach older mail without paging everything above it. Pass `fields`\nto override the selected columns (`id` is always included) for a leaner or\nextended payload. Each summary includes `conversation_id` for threading, and\n`to_recipient_labels` / `cc_recipient_labels` so Sent Items rows are\ndistinguishable and Inbox rows show which alias was addressed.\n\nPass `flag_status` (`flagged` | `complete` | `notFlagged`) or `category` to\nfilter server-side \u2014 this is how you answer \"show me my flagged mail\" or\n\"everything I filed under Rent\" in one request rather than a folder scan. Every summary also reports `flag_status` and\n`categories`, which were previously writable but not readable.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -55,6 +55,14 @@
           "default": null
         },
         "until": {
+          "type": "string",
+          "default": null
+        },
+        "flag_status": {
+          "type": "string",
+          "default": null
+        },
+        "category": {
           "type": "string",
           "default": null
         },
@@ -192,7 +200,7 @@
   },
   {
     "name": "bulk_manage_messages",
-    "description": "Bulk-manage messages with filtering. Supports dry-run, delete, move, and mark-read actions.\n\nBy default (``limit=None``) this scans the **entire** folder newest-first, so\n\"find/act on all messages matching X\" sees the whole folder, not a window.\nPass ``limit`` only to cap how many messages are scanned (e.g. ``limit=200``\nscans at most the newest 200); the value is honored exactly, never silently\nclamped. Filtering is client-side.\n\nThe response reports coverage honestly: ``truncated`` is False only when the\nscan reached the end of the folder (``stop_reason=\"folder_exhausted\"``), so a\nmatch count is a true total; if ``limit`` cut the scan short it is True. The\nmailbox is live, so counts are a point-in-time snapshot. Collection and action\nare separate phases; messages moved or deleted between them are reported as\n``already_gone``, not errors.\n\n``delete`` and ``move`` are two-step: run with ``dry_run=True``, review the\nlisted matches, then repeat with ``dry_run=False`` and the ``confirm_token``\nfrom that preview. The token is derived from the matched message ids, so if\nthe mailbox changed in between the live run refuses and hands back a fresh\ntoken rather than acting on a set you never saw. ``mark_read`` /\n``mark_unread`` are reversible and need no token.\n\n``received_after`` / ``received_before`` are applied by Graph rather than\nafter the fetch, so a date-scoped query reads only the window. Use them to\nreach old mail cheaply: without a bound, \"what did this sender send me last\nMarch\" pages the entire folder to match a handful of rows. When either is\ngiven, ``stop_reason`` is ``window_exhausted`` rather than\n``folder_exhausted`` -- complete coverage of what was asked, not of the\nfolder.\n\n``recipient_contains`` matches across both To and Cc. It is what makes\n\"everything sent to my <vendor> alias\" a single call.",
+    "description": "Bulk-manage messages with filtering. Supports dry-run, delete, move, and mark-read actions.\n\nBy default (``limit=None``) this scans the **entire** folder newest-first, so\n\"find/act on all messages matching X\" sees the whole folder, not a window.\nPass ``limit`` only to cap how many messages are scanned (e.g. ``limit=200``\nscans at most the newest 200); the value is honored exactly, never silently\nclamped. Filtering is client-side.\n\nThe response reports coverage honestly: ``truncated`` is False only when the\nscan reached the end of the folder (``stop_reason=\"folder_exhausted\"``), so a\nmatch count is a true total; if ``limit`` cut the scan short it is True. The\nmailbox is live, so counts are a point-in-time snapshot. Collection and action\nare separate phases; messages moved or deleted between them are reported as\n``already_gone``, not errors.\n\n``delete`` and ``move`` are two-step: run with ``dry_run=True``, review the\nlisted matches, then repeat with ``dry_run=False`` and the ``confirm_token``\nfrom that preview. The token is derived from the matched message ids, so if\nthe mailbox changed in between the live run refuses and hands back a fresh\ntoken rather than acting on a set you never saw. ``mark_read`` /\n``mark_unread`` are reversible and need no token.\n\n``received_after`` / ``received_before`` are applied by Graph rather than\nafter the fetch, so a date-scoped query reads only the window. Use them to\nreach old mail cheaply: without a bound, \"what did this sender send me last\nMarch\" pages the entire folder to match a handful of rows. When either is\ngiven, ``stop_reason`` is ``window_exhausted`` rather than\n``folder_exhausted`` -- complete coverage of what was asked, not of the\nfolder.\n\n``recipient_contains`` matches across both To and Cc. It is what makes\n\"everything sent to my <vendor> alias\" a single call.\n\n``category`` is applied by Graph, like the date bounds, so filtering a large\nfolder by category does not page the whole thing. ``flag_status``\n(``flagged`` | ``complete`` | ``notFlagged``) is matched client-side instead:\nExchange rejects a flag restriction combined with the ``receivedDateTime``\nsort this scan's cursor depends on.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -213,6 +221,14 @@
           "default": null
         },
         "recipient_contains": {
+          "type": "string",
+          "default": null
+        },
+        "flag_status": {
+          "type": "string",
+          "default": null
+        },
+        "category": {
           "type": "string",
           "default": null
         },
