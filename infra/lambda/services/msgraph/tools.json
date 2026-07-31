@@ -199,6 +199,31 @@
     }
   },
   {
+    "name": "sync_messages",
+    "description": "Return what CHANGED in a folder since the last sync, plus a new token.\n\nUse this instead of a date window when you need to notice *edits* and\n*deletions*, not just arrivals. `received_after` cannot help there:\n`receivedDateTime` never moves after delivery, so a message flagged or moved\nyesterday still carries its original date, and a deleted message simply stops\nappearing \u2014 indistinguishable from one outside the window.\n\nCall once with no `delta_token` for a baseline, then pass the token back each\ntime. Entries with `removed: true` are ids that left the folder. Tokens\nexpire; that surfaces as an instruction to re-sync from scratch.\n\nDelta is per-folder, so a move reads as a removal in one and an addition in\nanother \u2014 with a *different* `id`. Join them on `internet_message_id`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "default": "inbox",
+          "type": "string"
+        },
+        "delta_token": {
+          "type": "string",
+          "default": null
+        },
+        "limit": {
+          "type": "integer",
+          "default": null
+        },
+        "account_id": {
+          "type": "string",
+          "default": null
+        }
+      }
+    }
+  },
+  {
     "name": "bulk_manage_messages",
     "description": "Bulk-manage messages with filtering. Supports dry-run, delete, move, and mark-read actions.\n\nBy default (``limit=None``) this scans the **entire** folder newest-first, so\n\"find/act on all messages matching X\" sees the whole folder, not a window.\nPass ``limit`` only to cap how many messages are scanned (e.g. ``limit=200``\nscans at most the newest 200); the value is honored exactly, never silently\nclamped. Filtering is client-side.\n\nThe response reports coverage honestly: ``truncated`` is False only when the\nscan reached the end of the folder (``stop_reason=\"folder_exhausted\"``), so a\nmatch count is a true total; if ``limit`` cut the scan short it is True. The\nmailbox is live, so counts are a point-in-time snapshot. Collection and action\nare separate phases; messages moved or deleted between them are reported as\n``already_gone``, not errors.\n\n``delete`` and ``move`` are two-step: run with ``dry_run=True``, review the\nlisted matches, then repeat with ``dry_run=False`` and the ``confirm_token``\nfrom that preview. The token is derived from the matched message ids, so if\nthe mailbox changed in between the live run refuses and hands back a fresh\ntoken rather than acting on a set you never saw. ``mark_read`` /\n``mark_unread`` are reversible and need no token.\n\n``received_after`` / ``received_before`` are applied by Graph rather than\nafter the fetch, so a date-scoped query reads only the window. Use them to\nreach old mail cheaply: without a bound, \"what did this sender send me last\nMarch\" pages the entire folder to match a handful of rows. When either is\ngiven, ``stop_reason`` is ``window_exhausted`` rather than\n``folder_exhausted`` -- complete coverage of what was asked, not of the\nfolder.\n\n``recipient_contains`` matches across both To and Cc. It is what makes\n\"everything sent to my <vendor> alias\" a single call.\n\n``category`` is applied by Graph, like the date bounds, so filtering a large\nfolder by category does not page the whole thing. ``flag_status``\n(``flagged`` | ``complete`` | ``notFlagged``) is matched client-side instead:\nExchange rejects a flag restriction combined with the ``receivedDateTime``\nsort this scan's cursor depends on.",
     "inputSchema": {
@@ -286,7 +311,7 @@
   },
   {
     "name": "list_events",
-    "description": "List events from a calendar in a time range. Pass user_id for shared calendars.",
+    "description": "List events from a calendar in a time range. Pass user_id for shared calendars.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.\nOtherwise the call is refused rather than guessing UTC, which would shift the\nwhole query window by your offset. This matches the calendar write tools.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -311,6 +336,10 @@
           "type": "integer"
         },
         "user_id": {
+          "type": "string",
+          "default": null
+        },
+        "timezone": {
           "type": "string",
           "default": null
         }
@@ -661,7 +690,7 @@
   },
   {
     "name": "create_event",
-    "description": "Create a calendar event. Dry-run by default. Pass user_id for shared calendars.\n\nGraph emails invitations the instant an event with attendees is created and\nthere is no undo, so this previews by default. The preview costs no Graph\ncall and echoes the exact body that would be sent, including times converted\nto UTC -- check those before setting ``dry_run=False``.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.\nOtherwise the call is refused rather than guessing UTC, which would book the\nevent at the wrong hour. A time that already carries an offset is used as-is.",
+    "description": "Create a calendar event. Dry-run by default. Pass user_id for shared calendars.\n\nGraph emails invitations the instant an event with attendees is created and\nthere is no undo, so this previews by default. The preview costs no Graph\ncall and echoes the exact body that would be sent, including times converted\nto UTC -- check those before setting ``dry_run=False``.\n\nTimes without a UTC offset need a zone: pass ``timezone`` (IANA, e.g.\n``\"America/New_York\"``) or set ``MSGRAPH_DEFAULT_TIMEZONE`` on the server.\nOtherwise the call is refused rather than guessing UTC, which would book the\nevent at the wrong hour. A time that already carries an offset is used as-is.\n\nSet ``repeat`` (``daily`` | ``weekly`` | ``monthly`` | ``yearly``) to create\na recurring series. A weekly repeat needs ``repeat_days`` (e.g.\n``[\"monday\",\"wednesday\"]``); monthly and yearly take their day from\n``start_iso``. Bound it with ``repeat_count`` or ``repeat_until`` \u2014 with\nneither, the series never ends. The dry-run states the repeat in words.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -706,6 +735,29 @@
           "default": null
         },
         "timezone": {
+          "type": "string",
+          "default": null
+        },
+        "repeat": {
+          "type": "string",
+          "default": null
+        },
+        "repeat_interval": {
+          "default": 1,
+          "type": "integer"
+        },
+        "repeat_days": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "repeat_count": {
+          "type": "integer",
+          "default": null
+        },
+        "repeat_until": {
           "type": "string",
           "default": null
         },
